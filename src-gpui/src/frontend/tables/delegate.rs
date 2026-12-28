@@ -848,7 +848,21 @@ impl TableDelegate for NativeTable {
         let locked = (row.section.is_some() && searching && self.is_near(index))
             .then(|| label("processes.sectionSearching"));
         // Pinned rows lead the list; a line under the last one ends them.
-        let last_pinned = row.pinned && self.rows.get(index + 1).is_some_and(|next| !next.pinned);
+        // A process row's children stay within its block, so the line goes
+        // under the last child of a pinned top-level row.
+        let last_pinned = if self.page == Page::Processes {
+            let top = self
+                .rows
+                .get(..=index)
+                .and_then(|rows| rows.iter().rev().find(|row| row.depth == 0));
+            top.is_some_and(|top| top.pinned)
+                && self
+                    .rows
+                    .get(index + 1)
+                    .is_some_and(|next| next.depth == 0 && !next.pinned)
+        } else {
+            row.pinned && self.rows.get(index + 1).is_some_and(|next| !next.pinned)
+        };
         // A double-click folds a group (the table reports the first, click
         // count 2). Another double-click right after it arrives as clicks 3 and
         // 4 within the system's double-click time and would be lost until that

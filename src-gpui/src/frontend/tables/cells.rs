@@ -1741,7 +1741,10 @@ impl NativeTable {
                     .child(facts.member_count.clone()),
             );
         }
-        if let Some(note) = &row.note {
+        // A child row under an expanded group or tree node carries no mark
+        // of its own: the pin and note belong to the row the program leads.
+        let marked_row = !processes || row.depth == 0;
+        if marked_row && let Some(note) = &row.note {
             let badge = plain()
                 .flex()
                 .flex_shrink(1.)
@@ -1866,7 +1869,7 @@ impl NativeTable {
                 near.then(|| label("startup.missing.title")),
             ));
         }
-        if row.pinned {
+        if row.pinned && marked_row {
             let pin = icon("PinIcon", p.muted).flex_shrink_0();
             // The other lists' names fill their column, and the pin marks the
             // end of it; a process name's column fits it, the pin follows.

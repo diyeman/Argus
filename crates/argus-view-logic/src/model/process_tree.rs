@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use argus_core::{ProcessRow, Snapshot};
 
-use super::process_rows::{Listed, compare_rows};
-use super::{ProcessOptions, Row, identity, parent_predates};
+use super::process_rows::{Listed, compare_rows, mark_pinned};
+use super::{ProcessOptions, Row, identity, parent_predates, pin_key};
 use crate::gpu_usage::{self, GpuUsage};
 
 fn index_by_pid<'a>(
@@ -138,13 +138,18 @@ pub(super) fn tree_rows(
     let parent_of = acyclic_parents(processes, &visible_indices, &by_pid);
     let mut children: HashMap<String, Vec<u32>> = HashMap::new();
     let mut roots = Vec::new();
+    // A pinned program's processes lead the tree as roots, so that a pin
+    // stays in reach even inside a folded branch.
+    let is_pinned = |p: &ProcessRow| {
+        options.pinned.is_some_and(|pins| pins.contains(&pin_key(p)))
+    };
     for &idx in &visible_indices {
         match parent_of.get(&idx) {
-            Some(&parent_idx) => children
+            Some(&parent_idx) if !is_pinned(&processes[idx as usize]) => children
                 .entry(identity(&processes[parent_idx as usize]))
                 .or_default()
                 .push(idx),
-            None => roots.push(idx),
+            _ => roots.push(idx),
         }
     }
     let searching = !query.is_empty();
@@ -174,10 +179,16 @@ pub(super) fn tree_rows(
                 row.expandable = children.get(&row.key).is_some_and(|c| !c.is_empty());
                 row.expanded = row.expandable
                     && (searching || options.open || options.tree_expanded.contains(&row.key));
+                mark_pinned(&mut row, options.pinned);
                 row
             })
             .collect();
-        level.sort_by(|a, b| compare_rows(a, b, options.sort, options.descending));
+        // Pinned rows lead their level; at the root that is the list.
+        level.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| compare_rows(a, b, options.sort, options.descending))
+        });
         // Reverse so popping from the back yields rows in sorted order.
         level.reverse();
         level
@@ -264,6 +275,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,

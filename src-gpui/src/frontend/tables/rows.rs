@@ -96,6 +96,7 @@ impl Desktop {
                 listing
             } else if let Some(snapshot) = self.snapshot.as_ref() {
                 let users = self.user_groups();
+                let pinned = self.pinned_programs();
                 model::process_listing(
                     snapshot,
                     model::ProcessOptions {
@@ -109,6 +110,7 @@ impl Desktop {
                         hosted: &self.hosted_services(),
                         visibility: self.visibility_rules(Page::Processes).as_ref(),
                         featured: self.featured_filter().as_ref(),
+                        pinned: Some(&pinned),
                         users: users.as_ref(),
                         user_folds: &self.process.user_folds,
                         type_grouping: self.type_grouping(),
@@ -204,6 +206,19 @@ impl Desktop {
                 (row.note, row.pinned) = row_mark(&marks, key);
             }
         }
+    }
+    /// The programs pinned on the process page, by their mark key.
+    pub(in crate::frontend) fn pinned_programs(&self) -> HashSet<String> {
+        self.marks_of(Page::Processes)
+            .as_object()
+            .map(|marks| {
+                marks
+                    .iter()
+                    .filter(|(_, mark)| mark.get("pinned").and_then(Value::as_bool) == Some(true))
+                    .map(|(key, _)| key.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
     /// Shows `rows` on the current page's table.
     pub(in crate::frontend) fn install_rows(

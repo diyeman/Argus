@@ -134,6 +134,18 @@ pub fn identity(p: &ProcessRow) -> String {
     format!("{}:{}", p.pid, p.create_time.0)
 }
 
+/// The key a process row's pin is kept under: its program, the executable
+/// name folded to lower case. Every process of the program shares it, and it
+/// stays the same when the program restarts with new processes.
+pub fn pin_key(p: &ProcessRow) -> String {
+    let name = p.name.trim();
+    if name.is_empty() {
+        identity(p)
+    } else {
+        name.to_lowercase()
+    }
+}
+
 pub fn parent_predates(parent: &ProcessRow, child: &ProcessRow) -> bool {
     if let Some((parent, child)) = parent.sequence_number.zip(child.sequence_number) {
         return parent <= child;
@@ -433,8 +445,10 @@ impl Row {
         sort_name: SortKey,
     ) -> Self {
         let p = &snapshot.processes[index as usize];
+        let key = identity(p);
+        let mark_key = Some(pin_key(p));
         Self {
-            key: identity(p),
+            key,
             kind: RowKind::Process { snapshot, index },
             sort_name,
             title,
@@ -443,7 +457,7 @@ impl Row {
             expanded: false,
             expandable: false,
             section: None,
-            mark_key: None,
+            mark_key,
             note: None,
             pinned: false,
             gpu: None,
@@ -924,6 +938,11 @@ pub struct ProcessOptions<'a> {
     pub visibility: Option<&'a crate::visibility::Rules>,
     /// Only the processes these entries name; none shows every process.
     pub featured: Option<&'a crate::featured::Featured>,
+    /// The programs pinned on the process list, by `pin_key`; their rows
+    /// lead the list (or the section or user group they are in), keeping
+    /// the current order among themselves. In the tree view they lead as
+    /// roots.
+    pub pinned: Option<&'a HashSet<String>>,
     /// The users to group the list by, outside every other grouping and
     /// order; none leaves the list as it is without them.
     pub users: Option<&'a UserGroups>,
@@ -1508,6 +1527,7 @@ mod tests {
                 hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,
@@ -1549,6 +1569,7 @@ mod tests {
                         hosted: &hosted,
                         visibility: Some(&rules),
                         featured: None,
+                        pinned: None,
                         users: None,
                         user_folds: &empty,
                         type_grouping: TypeGrouping::Auto,
@@ -1687,6 +1708,7 @@ mod tests {
                     hosted: &none,
                     visibility: None,
                     featured: None,
+                    pinned: None,
                     users: None,
                     user_folds: &empty,
                     type_grouping: TypeGrouping::Auto,
@@ -1735,6 +1757,7 @@ mod tests {
                 hosted: &HashMap::new(),
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,
@@ -1825,6 +1848,7 @@ mod tests {
                 hosted: &HashMap::new(),
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,
@@ -1860,6 +1884,7 @@ mod tests {
                 hosted: &HashMap::new(),
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,
@@ -1966,6 +1991,7 @@ mod tests {
                 hosted: &HashMap::new(),
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,
@@ -2391,6 +2417,7 @@ mod tests {
                 hosted: &HashMap::new(),
                 visibility: view.visibility.then_some(&rules),
                 featured: None,
+                pinned: None,
                 users: Some(&users),
                 user_folds: &folds,
                 type_grouping: view.types,
@@ -2697,6 +2724,7 @@ mod tests {
                 hosted: &HashMap::new(),
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: Some(&users),
                 user_folds: &empty,
                 type_grouping: TypeGrouping::Auto,
@@ -2935,6 +2963,7 @@ mod tests {
             hosted: &hosted,
             visibility: None,
             featured: None,
+            pinned: None,
             users,
             user_folds: &empty,
             type_grouping: TypeGrouping::Auto,
@@ -2981,6 +3010,7 @@ mod tests {
                     hosted: &HashMap::new(),
                     visibility: None,
                     featured: None,
+                    pinned: None,
                     users: None,
                     user_folds: &empty,
                     type_grouping: grouping,

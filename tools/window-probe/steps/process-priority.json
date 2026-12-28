@@ -3,7 +3,7 @@
   "window": [960, 650],
   "steps": [
     {"control":{"page":"processes","view":"list","motion":"off","details":"closed","pointerOutside":true,"sample":{"set":{"/processes":[{"name":"Review.exe","pid":10001,"createTime":100,"path":"C:/Contoso/Review.exe","basePriority":8,"ioPriority":"low","memoryPriority":"medium","coreLimits":{"sets":[255]}}]}}}},
-    {"control":{"rowMenu":0},"inspect":"menu","label":"single","expect":{"state.items":["结束进程","结束进程树","","暂停进程","效率模式","优先级与核心","高级","","观察进程","添加到关注","","打开文件位置","复制","详细信息"]},"capture":"single"},
+    {"control":{"rowMenu":0},"inspect":"menu","label":"single","expect":{"state.items":["结束进程","结束进程树","","暂停进程","效率模式","优先级与核心","高级","","观察进程","添加到关注","","打开文件位置","复制","详细信息","","置顶"]},"capture":"single"},
     {"control":{"keys":["down","down","down","down","enter"]},"inspect":"menu","label":"priority","expect":{"state.focus.in":"tab","state.focus.item.label":"进程","state.submenuItems.length":6,"state.submenuItems.3.checked":true},"capture":"priority"},
     {"control":{"clickAnchor":"menu-tab-1"},"inspect":"menu","label":"io","expect":{"state.focus.item.label":"I/O","state.submenuItems.length":3,"state.submenuItems.1.checked":true},"capture":"io"},
     {"control":{"keys":["right"]},"inspect":"menu","label":"memory","expect":{"state.focus.item.label":"内存","state.submenuItems.length":5,"state.submenuItems.2.checked":true},"capture":"memory"},

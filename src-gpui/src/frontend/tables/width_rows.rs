@@ -64,6 +64,7 @@ impl WidthSource {
                 visibility: self.visibility.as_ref(),
                 // The widths fit every process, as they ignore the search.
                 featured: None,
+                pinned: None,
                 users: users.as_ref(),
                 user_folds: &none,
                 type_grouping: self.shape.types,

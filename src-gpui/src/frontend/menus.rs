@@ -1690,8 +1690,17 @@ impl Desktop {
             _ => vec![],
         };
         // A program's heading has no mark of its own: its connections do.
-        if self.nav.page != Page::Processes && !(self.nav.page == Page::Network && row.expandable) {
-            items.extend(self.mark_menu(row));
+        // On the process page, window rows and headings have none either.
+        let marked = match self.nav.page {
+            Page::Processes => row.mark_key.is_some(),
+            Page::Network => !row.expandable,
+            _ => true,
+        };
+        if marked {
+            if self.nav.page == Page::Processes && !items.is_empty() {
+                items.push(MenuItem::separator());
+            }
+            items.extend(self.mark_menu(row, self.nav.page != Page::Processes));
         }
         items
     }
@@ -2325,8 +2334,9 @@ impl Desktop {
             MenuItem::separator(),
         ]
     }
-    /// Pin and note items, kept under the row's mark key.
-    fn mark_menu(&self, row: &Row) -> Vec<MenuItem> {
+    /// Pin and, where the page keeps notes, note items under the row's mark
+    /// key. The process page pins the program only.
+    fn mark_menu(&self, row: &Row, notes: bool) -> Vec<MenuItem> {
         let key = row.mark_key.clone();
         let pinned = row.pinned;
         let mut items = vec![
@@ -2340,28 +2350,32 @@ impl Desktop {
             )
             .icon(if pinned { "UnpinIcon" } else { "PinIcon" })
             .disabled(key.is_none()),
-            MenuItem::new(
-                label(if row.note.is_some() {
-                    "common.marks.editNote"
-                } else {
-                    "common.marks.addNote"
-                }),
-                FrontendAction::Dialog(
-                    "note".into(),
-                    json!({"key":key,"name":row.title,"note":row.note}),
-                ),
-            )
-            .icon("NoteIcon")
-            .disabled(key.is_none()),
         ];
-        if let (Some(key), Some(_)) = (&row.mark_key, &row.note) {
+        if notes {
             items.push(
                 MenuItem::new(
-                    label("common.marks.deleteNote"),
-                    FrontendAction::DeleteNote(key.clone()),
+                    label(if row.note.is_some() {
+                        "common.marks.editNote"
+                    } else {
+                        "common.marks.addNote"
+                    }),
+                    FrontendAction::Dialog(
+                        "note".into(),
+                        json!({"key":key,"name":row.title,"note":row.note}),
+                    ),
                 )
-                .icon("TrashIcon"),
+                .icon("NoteIcon")
+                .disabled(key.is_none()),
             );
+            if let (Some(key), Some(_)) = (&row.mark_key, &row.note) {
+                items.push(
+                    MenuItem::new(
+                        label("common.marks.deleteNote"),
+                        FrontendAction::DeleteNote(key.clone()),
+                    )
+                    .icon("TrashIcon"),
+                );
+            }
         }
         items
     }

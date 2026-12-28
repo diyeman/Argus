@@ -625,6 +625,7 @@ impl Desktop {
                         self.process.user_folds.clone(),
                         self.featured_filter(),
                         self.type_grouping(),
+                        self.pinned_programs(),
                     )
                 });
                 let leak_filter = self.leak_filter();
@@ -647,6 +648,7 @@ impl Desktop {
                                 hosted: &options.7,
                                 visibility: options.8.as_ref(),
                                 featured: options.11.as_ref(),
+                                pinned: Some(&options.13),
                                 users: users.as_ref(),
                                 user_folds: &options.10,
                                 type_grouping: options.12,

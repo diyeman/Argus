@@ -64,6 +64,7 @@ fn listed(snapshot: &Arc<Snapshot>, mode: ProcessView, view: &View<'_>) -> Vec<R
             hosted: &HashMap::new(),
             visibility: view.hide_system.then_some(&rules),
             featured: None,
+            pinned: None,
             users: view.users,
             user_folds: &folded,
             type_grouping: TypeGrouping::Auto,

@@ -7,8 +7,9 @@ use argus_core::Snapshot;
 use super::process_tree::tree_rows;
 use super::user_groups::{USER_SECTION, UserGroup, UserGroups};
 use super::{
-    AppKeys, GroupKind, ProcessOptions, Row, RowKind, SectionKind, lead_order, process_detail,
-    service_title, subprocess_label, subprocess_role_text, subprocess_static_role, title, web_role,
+    AppKeys, GroupKind, ProcessOptions, Row, RowKind, SectionKind, lead_order, pin_key,
+    process_detail, service_title, subprocess_label, subprocess_role_text, subprocess_static_role,
+    title, web_role,
 };
 use crate::collation::{self, SortKey};
 use crate::columns::{self, Format, ProcessColumn};
@@ -121,6 +122,13 @@ pub fn process_listing(snapshot: &Arc<Snapshot>, options: ProcessOptions<'_>) ->
 
 pub(super) fn pid(row: &Row) -> u32 {
     row.pid().unwrap_or(0)
+}
+
+/// Marks `row` pinned when the program its mark key names is pinned.
+pub(super) fn mark_pinned(row: &mut Row, pinned: Option<&HashSet<String>>) {
+    row.pinned = pinned.is_some_and(|pins| {
+        row.mark_key.as_ref().is_some_and(|key| pins.contains(key))
+    });
 }
 
 impl Row {
@@ -719,6 +727,14 @@ fn group_rows(
                         .iter()
                         .any(|&idx| titled(idx));
                 let sort_name = collation::key(&label);
+                // The group answers for its members' programs: a pinned
+                // member pins the group (and its mark clears that pin),
+                // otherwise the group's mark pins its lead process.
+                let mark_key = members
+                    .iter()
+                    .map(|&idx| pin_key(&processes[idx as usize]))
+                    .find(|key| options.pinned.is_some_and(|pins| pins.contains(key)))
+                    .unwrap_or_else(|| pin_key(first));
                 top.push(Row {
                     key: scoped_key,
                     kind: RowKind::ProcessGroup {
@@ -734,7 +750,7 @@ fn group_rows(
                     expanded,
                     expandable: true,
                     section: None,
-                    mark_key: None,
+                    mark_key: Some(mark_key),
                     note: None,
                     pinned: false,
                     gpu: Some(gpu),
@@ -765,6 +781,10 @@ fn group_rows(
         }
     }
     top.sort_by(compare);
+    for row in &mut top {
+        mark_pinned(row, options.pinned);
+    }
+    let any_expanded = top.iter().any(|row| row.expanded && row.expandable);
     // A user's heading adds up its top-level rows, as a category heading does.
     let (members, gpu) = if user.is_some() {
         (
@@ -776,22 +796,31 @@ fn group_rows(
     } else {
         Default::default()
     };
+    // Pinned rows lead the list: before the category headings, or before the
+    // other rows when the list shows no headings. Both keep their order.
+    let (pinned, top): (Vec<Row>, Vec<Row>) = top.into_iter().partition(|row| row.pinned);
     // Like Windows Task Manager: apps come first under their own heading
     // when the grouping shows. Other sorts keep one list unless the user
     // always groups by category.
     let grouped_by_type = options.type_grouping.groups(options.sort);
-    if !grouped_by_type
-        && options.sort != ProcessColumn::Name
-        && !top.iter().any(|row| row.expanded && row.expandable)
-    {
+    if !grouped_by_type && options.sort != ProcessColumn::Name && !any_expanded {
         return Listed {
-            rows: top,
+            rows: pinned.into_iter().chain(top).collect(),
             members,
             gpu,
         };
     }
-    let mut out = Vec::with_capacity(top.len() + 3);
+    let mut out = Vec::with_capacity(pinned.len() + top.len() + 3);
     if grouped_by_type {
+        append_groups(
+            snapshot,
+            pinned,
+            &compare,
+            windows,
+            options.open,
+            options.pinned,
+            &mut out,
+        );
         let mut buckets: [Vec<Row>; 3] = Default::default();
         for row in top {
             let slot = match SectionKind::of(row.members()) {
@@ -850,11 +879,28 @@ fn group_rows(
             };
             out.push(heading);
             if expanded {
-                append_groups(snapshot, grouped, &compare, windows, options.open, &mut out);
+                append_groups(
+                    snapshot,
+                    grouped,
+                    &compare,
+                    windows,
+                    options.open,
+                    options.pinned,
+                    &mut out,
+                );
             }
         }
     } else {
-        append_groups(snapshot, top, &compare, windows, options.open, &mut out);
+        let rows = pinned.into_iter().chain(top).collect();
+        append_groups(
+            snapshot,
+            rows,
+            &compare,
+            windows,
+            options.open,
+            options.pinned,
+            &mut out,
+        );
     }
     Listed {
         rows: out,
@@ -962,9 +1008,11 @@ fn append_groups(
     compare: &impl Fn(&Row, &Row) -> Ordering,
     windows: Option<&Windows>,
     open_for_width: bool,
+    pinned: Option<&HashSet<String>>,
     out: &mut Vec<Row>,
 ) {
-    for row in rows {
+    for mut row in rows {
+        mark_pinned(&mut row, pinned);
         let children = if row.expanded && row.expandable {
             // An app's windows come first, as in Windows Task Manager.
             let mut shown = match (&row.kind, windows) {
@@ -1028,6 +1076,9 @@ fn append_groups(
                 _ => Vec::new(),
             };
             children.sort_by(compare);
+            for child in &mut children {
+                mark_pinned(child, pinned);
+            }
             shown.append(&mut children);
             shown
         } else {
@@ -1096,6 +1147,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users,
                 user_folds: &none,
                 type_grouping: TypeGrouping::Auto,
@@ -1498,6 +1550,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &none,
                 type_grouping: TypeGrouping::Auto,
@@ -1538,6 +1591,7 @@ mod tests {
             hosted: &hosted,
             visibility: None,
             featured: None,
+            pinned: None,
             users: None,
             user_folds: &none,
             type_grouping: TypeGrouping::Auto,
@@ -1836,6 +1890,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &none,
                 type_grouping: TypeGrouping::Auto,
@@ -1908,6 +1963,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &none,
                 type_grouping: TypeGrouping::Auto,
@@ -2041,6 +2097,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &none,
                 type_grouping: TypeGrouping::Auto,
@@ -2086,6 +2143,7 @@ mod tests {
                 hosted: &hosted,
                 visibility: None,
                 featured: None,
+                pinned: None,
                 users: None,
                 user_folds: &none,
                 type_grouping: TypeGrouping::Auto,
@@ -2183,5 +2241,124 @@ mod tests {
 
         // Incomplete field leaves list unfiltered.
         assert_eq!(pids(ProcessView::List, "pid:").len(), 3);
+    }
+
+    #[test]
+    fn pinned_programs_lead_the_list_by_name_and_keep_their_order() {
+        let snapshot = snapshot(&[
+            process(400, 0, 1, "alpha", 0.),
+            process(500, 0, 2, "bravo", 0.),
+            process(450, 0, 3, "alpha", 0.),
+            process(600, 0, 4, "Delta", 0.),
+        ]);
+        let none = HashSet::new();
+        let hosted = HashMap::new();
+        // The key is the image name folded to lower case.
+        let pinned = HashSet::from(["alpha.exe".to_owned(), "delta.exe".to_owned()]);
+        let rows = process_rows(
+            &snapshot,
+            ProcessOptions {
+                mode: ProcessView::List,
+                query: "",
+                sort: ProcessColumn::Pid,
+                descending: true,
+                expanded: &none,
+                tree_expanded: &none,
+                sections: &none,
+                hosted: &hosted,
+                visibility: None,
+                featured: None,
+                pinned: Some(&pinned),
+                users: None,
+                user_folds: &none,
+                type_grouping: TypeGrouping::Off,
+                open: false,
+            },
+        );
+        let shown: Vec<(&str, bool)> = rows
+            .iter()
+            .map(|row| (row.key.as_str(), row.pinned))
+            .collect();
+        // Sorted by PID descending: Delta, bravo, alpha (450), alpha (400).
+        // The pinned rows keep that order among themselves.
+        assert_eq!(
+            shown,
+            [
+                ("600:4", true),
+                ("450:3", true),
+                ("400:1", true),
+                ("500:2", false),
+            ]
+        );
+        assert_eq!(rows[0].mark_key.as_deref(), Some("delta.exe"));
+    }
+
+    #[test]
+    fn pinned_processes_lead_above_the_category_headings() {
+        let mut app = process(40, 0, 1, "alpha", 0.);
+        app["appWindow"] = json!(true);
+        let snapshot = snapshot(&[app, process(41, 0, 1, "bravo", 0.)]);
+        let none = HashSet::new();
+        let hosted = HashMap::new();
+        let pinned = HashSet::from(["bravo.exe".to_owned()]);
+        let rows = process_rows(
+            &snapshot,
+            ProcessOptions {
+                mode: ProcessView::Apps,
+                query: "",
+                sort: ProcessColumn::Name,
+                descending: false,
+                expanded: &none,
+                tree_expanded: &none,
+                sections: &none,
+                hosted: &hosted,
+                visibility: None,
+                featured: None,
+                pinned: Some(&pinned),
+                users: None,
+                user_folds: &none,
+                type_grouping: TypeGrouping::Auto,
+                open: false,
+            },
+        );
+        assert_eq!(keys(&rows), ["41:1", "s:apps", "40:1"]);
+        assert!(rows[0].pinned);
+    }
+
+    #[test]
+    fn a_pinned_process_in_the_tree_leads_as_a_root() {
+        let snapshot = snapshot(&[
+            process(100, 0, 1, "parent", 0.),
+            process(200, 100, 2, "child", 0.),
+            process(300, 0, 1, "other", 0.),
+        ]);
+        let none = HashSet::new();
+        let hosted = HashMap::new();
+        let pinned = HashSet::from(["child.exe".to_owned()]);
+        let rows = process_rows(
+            &snapshot,
+            ProcessOptions {
+                mode: ProcessView::Tree,
+                query: "",
+                sort: ProcessColumn::Pid,
+                descending: false,
+                expanded: &none,
+                tree_expanded: &none,
+                sections: &none,
+                hosted: &hosted,
+                visibility: None,
+                featured: None,
+                pinned: Some(&pinned),
+                users: None,
+                user_folds: &none,
+                type_grouping: TypeGrouping::Auto,
+                open: false,
+            },
+        );
+        assert_eq!(keys(&rows), ["200:2", "100:1", "300:1"]);
+        assert_eq!(rows[0].depth, 0);
+        assert!(rows[0].pinned);
+        // The child left its parent, which is no longer expandable.
+        assert!(!rows[1].expandable);
     }
 }
